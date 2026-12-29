@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.0 · 29 December 2026
+
+### Upgrade notes
+
+- Node.js 22 or newer is required. The library uses Snowflake SDK 3.5 and ioredis 6.
+- Only simple SELECT statements are eligible for caching and in-flight sharing.
+  Other commands run individually and clear previous reads. A zero TTL bypasses
+  both mechanisms. TTLs are non-negative integers in milliseconds.
+- Each instance defaults to 256 completed results. Set `maxEntries` in the
+  fourth constructor argument to adjust this limit. Do not rely on previous
+  Redis keys. Their original TTLs still apply.
+
+### Fixed
+
+- Queries with different bind values could receive the same rows. The key now
+  includes the SQL, typed bind values and TTL. Bind arrays are copied at call time.
+- Independent connections using one Redis database keep separate entries.
+  Redis uses millisecond expiry. Cache errors no longer include provider details.
+- Streams wait for driver readiness. Async connection errors propagate even if
+  the SDK rejects before invoking the callback. Statements have usable handles
+  before a server query ID arrives. Failed cancellations can be retried.
+
+### Added
+
+- `clearCache()` detaches pending reads and `cacheStats()` exposes hit, miss,
+  sharing and failure counters. `releaseStatement()` drops a completed handle.
+- Run `npm run example` for the three-seat regression without a Snowflake account.
+  CI builds with TypeScript 7, runs Redis integration tests and installs the
+  packaged library in a clean consumer project.
+
 ## 0.1.0
 
 ### Breaking

@@ -1,5 +1,5 @@
 export interface ConfigurationOptions {
-    logLevel?: "ERROR" | "WARN" | "INFO" | "DEBUG" | "TRACE" | undefined;
+    logLevel?: 'OFF' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE' | undefined;
     insecureConnect?: boolean | undefined;
     /**
      * ### Related Docs

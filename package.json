@@ -1,21 +1,23 @@
 {
   "name": "snowmise",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Promise-based Snowflake driver wrapper with query de-duplication and optional in-memory or Redis result caching",
   "main": "dist/pkg/index.js",
   "types": "dist/pkg/index.d.ts",
   "files": [
     "dist/pkg",
+    "examples/seats.cjs",
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc",
-    "lint": "eslint pkg test",
-    "test": "jest",
-    "prepublishOnly": "npm run build"
+    "build": "node -e \"require('node:fs').rmSync('dist', {recursive: true, force: true})\" && tsc",
+    "lint": "oxlint --deny-warnings pkg test examples",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "example": "npm run build && node examples/seats.cjs",
+    "prepack": "npm run build"
   },
   "author": "Aekam27",
   "license": "ISC",
@@ -36,18 +38,13 @@
     "promise"
   ],
   "dependencies": {
-    "ioredis": "^6.0.0",
+    "ioredis": "^6.2.0",
     "node-cache": "^5.1.2",
-    "snowflake-sdk": "^3.1.0"
+    "snowflake-sdk": "^3.5.0"
   },
   "devDependencies": {
-    "@eslint/js": "^10.0.1",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^26.1.2",
-    "eslint": "^10.8.0",
-    "jest": "^30.4.2",
-    "ts-jest": "^29.4.12",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.65.0"
+    "@types/node": "^22.0.0",
+    "oxlint": "^1.100.0",
+    "typescript": "^7.1.2"
   }
 }

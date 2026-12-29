@@ -1,192 +1,152 @@
 # Snowmise
 
 [![CI](https://github.com/aekam27/snowmise/actions/workflows/ci.yml/badge.svg)](https://github.com/aekam27/snowmise/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/snowmise.svg)](https://www.npmjs.com/package/snowmise)
 
-A promise-based wrapper around the Snowflake Node.js driver.
+Snowmise wraps the Snowflake Node.js driver with promises, async iteration and a
+per-connection result cache. Two matching reads can share one driver call.
+Changing a bind value changes the request, even if the SQL text stays the same.
 
-Snowmise wraps `snowflake-sdk` so queries return promises instead of taking
-callbacks, and adds two things on top: identical queries issued at the same time
-share a single round trip, and results can be cached for a configurable window
-in memory or in Redis.
+## Install 0.2.0
 
-## Upgrading from 0.0.x
+Use Node.js 22 or newer. Install the built package from the
+[GitHub release](https://github.com/aekam27/snowmise/releases/tag/v0.2.0).
 
-0.1.0 changes two caching behaviours. Neither raises an error, so both are worth
-reading before you upgrade.
-
-**Cached results now expire when you asked them to.** The TTL argument is
-milliseconds, but it was being handed unconverted to Redis `EX` and to
-`node-cache`, which both take seconds. The default 60,000 ms TTL was therefore
-caching for 60,000 *seconds* — about 16.7 hours. If your workload was quietly
-relying on that, pass a larger `cacheTtlMs` explicitly; otherwise expect more
-queries to reach Snowflake than before.
-
-**Caches are no longer shared between instances.** Query results and statement
-handles used to be `static`, so every `Snowflake` object in a process shared one
-cache keyed on SQL text alone — two instances pointing at different accounts,
-databases or roles could serve each other's rows. Each instance now keeps its
-own state.
-
-Also: Node.js 20 or newer is required, and `@types/snowflake-sdk` should be
-removed from your project — the driver ships its own types now.
-
-The full list is in the
-[changelog](https://github.com/aekam27/snowmise/blob/main/CHANGELOG.md).
-
-## Requirements
-
-- Node.js 20 or newer
-- `snowflake-sdk` 3.x (installed as a dependency)
-
-## Installation
-
-```bash
-npm install snowmise
+```sh
+npm install https://github.com/aekam27/snowmise/releases/download/v0.2.0/snowmise-0.2.0.tgz
+node node_modules/snowmise/examples/seats.cjs
 ```
 
-```ts
-import { Snowflake } from 'snowmise';
-// or
-const { Snowflake } = require('snowmise');
+The [example](examples/seats.cjs) replaces the driver call locally. It creates
+a connection object without opening a session. No credentials or warehouse needed.
+
+```text
+Seats: 12, 14, 12
+Repeat: 14
+Driver calls: 2
 ```
 
-## Quick start
+## Run a query
+
+Use a Snowflake account and your application's authentication settings.
+This example uses an OAuth token supplied by the environment.
 
 ```ts
 import { Snowflake } from 'snowmise';
 
-const snowflake = new Snowflake({
-    account: 'my-account',
-    username: 'my-user',
-    password: 'my-password',
-    database: 'MY_DB',
-    schema: 'PUBLIC',
-    warehouse: 'COMPUTE_WH',
+const db = new Snowflake({
+    account: process.env.SNOWFLAKE_ACCOUNT!,
+    authenticator: 'OAUTH',
+    token: process.env.SNOWFLAKE_TOKEN,
+    warehouse: process.env.SNOWFLAKE_WAREHOUSE,
 });
 
-await snowflake.connect();
-
-const rows = await snowflake.execute('select * from customers where region = ?', ['EMEA']);
-
-await snowflake.destroy();
-```
-
-## Constructor
-
-```ts
-new Snowflake(connectionOptions, cacheStore?, configurationOptions?, cacheStoreConfigs?)
-```
-
-| Parameter | Required | Description |
-| --- | --- | --- |
-| `connectionOptions` | yes | Passed straight to `snowflake-sdk`'s `createConnection`. |
-| `cacheStore` | no | `'inmemory'`, `'redis'`, or omitted for no external cache. |
-| `configurationOptions` | no | Passed to `snowflake-sdk`'s `configure` (log level, OCSP behaviour). |
-| `cacheStoreConfigs` | no | `{ connectionString }` for Redis; forwarded to `node-cache` otherwise. |
-
-Cache backends are loaded lazily, so `ioredis` and `node-cache` are only
-required when you actually enable a cache store.
-
-## Caching
-
-```ts
-const snowflake = new Snowflake(connectionOptions, 'redis', undefined, {
-    connectionString: 'redis://localhost:6379',
-});
-
-// Cache this result for 30 seconds.
-const rows = await snowflake.execute('select count(*) from events', undefined, 30_000);
-
-// Opt out of caching for a single call.
-const live = await snowflake.execute('select current_timestamp()', undefined, 0);
-```
-
-TTLs are given in **milliseconds** and converted to seconds for the underlying
-store. Each `Snowflake` instance keeps its own cache — two instances pointing at
-different databases or roles never share rows.
-
-## API reference
-
-### Properties
-
-| Property | Type | Description |
-| --- | --- | --- |
-| `id` | `string` | The underlying connection id. |
-| `conn` | `SDK.Connection` | The raw driver connection, for anything snowmise does not wrap. |
-| `serviceName` | `string` | The Snowflake service name. |
-
-### Connection management
-
-| Method | Returns | Description |
-| --- | --- | --- |
-| `connect()` | `Promise<void>` | Establishes the connection. |
-| `connectAsync()` | `Promise<void>` | Establishes the connection using the driver's async flow (required for browser-based SSO). |
-| `isConnectionUp()` | `Promise<boolean>` | Whether the connection is currently active. |
-| `isValidConnection()` | `Promise<boolean>` | Whether the connection can accept a query. |
-| `destroy()` | `Promise<void>` | Tears down the connection and disconnects the cache store. |
-
-### Query execution
-
-#### `execute(sqlText, binds?, cacheTtlMs?, useHash?)`
-
-Runs a query and resolves its rows.
-
-- `sqlText` — the statement to run.
-- `binds` — optional bind variables.
-- `cacheTtlMs` — how long the result stays servable from cache, in
-  milliseconds. Defaults to `60000`. Pass `0` to disable caching for this call.
-- `useHash` — hash the SQL text to build the cache key rather than using the raw
-  statement. Defaults to `true`.
-
-Concurrent identical queries are de-duplicated onto a single round trip.
-
-#### `executeAsyncStream(sqlText, binds?)`
-
-An async generator that yields rows one at a time, for result sets too large to
-hold in memory.
-
-```ts
-for await (const row of snowflake.executeAsyncStream('select * from big_table')) {
-    process(row);
+try {
+    await db.connect();
+    const sql = 'select ? as seat';
+    const rows = await Promise.all([12, 14, 12].map(n => db.execute(sql, [n])));
+    console.log(rows, db.cacheStats());
+    db.clearCache();
+    for await (const row of db.executeAsyncStream('select 1 as n')) {
+        console.log(row);
+    }
+} finally {
+    await db.destroy();
 }
 ```
 
-#### `createStatement(sqlText, onComplete, binds?, streamData?, getStream?, getStreamFn?)`
+CommonJS users can use `const { Snowflake } = require('snowmise')`.
+For account and authentication options see the
+[Snowflake Node.js driver](https://docs.snowflake.com/en/developer-guide/node-js/nodejs-driver).
 
-Creates a statement and returns its query id. Use the id with the accessors
-below.
+## How reads share work
 
-### Statement accessors
+`execute(sqlText, binds?, cacheTtlMs = 60000, useHash = true)` returns
+`Promise<Row[]>`. Bind values are strings, finite numbers, booleans or null.
+You can pass a single array or a batch of arrays.
 
-Each takes the query id returned by `createStatement` and throws a
-`SnowflakeError` if the id is unknown or expired.
+- The lookup includes the exact SQL, the ordered bind values with their types,
+  and the TTL in milliseconds. Snowmise snapshots the bind array at call time.
+  `useHash = false` keeps a plain lookup key in this instance. External keys are
+  opaque in either mode.
+- Only statements beginning with `SELECT` after whitespace and containing no
+  semicolon except an optional final one qualify. This conservative
+  check skips complex SQL. Other statements run independently and invalidate
+  prior reads on completion. This includes writes, `USE ROLE`, `WITH` queries and
+  reads with leading comments.
+- Set TTL to `0` for a volatile or side-effecting read such as
+  `db.execute('select current_timestamp()', undefined, 0)`. It always goes to
+  the driver and leaves other cached reads alone. Negative or fractional TTLs
+  are rejected. Treat shared results as read-only.
+- `clearCache()` immediately detaches pending reads and removes stored results.
+  Existing callers can finish. A late answer cannot refill the cleared cache.
+  Call this after changing data or context through `db.conn` or another client.
+- `cacheStats()` returns a snapshot of `hits`, `misses`, `shared`, `bypasses`,
+  `storeErrors`, `entries` and `inFlight`. The first five are cumulative.
+  The last two count live entries and pending shared reads. No SQL or values
+  are included. Failed queries can be retried. `SnowflakeError.cause` retains
+  the original execution error.
 
-| Method | Returns |
-| --- | --- |
-| `getStatementSQLText(stmtId)` | `string` |
-| `getStatementExecutionStatus(stmtId)` | `StatementStatus` |
-| `getColumnsReturnedByStatement(stmtId)` | `Column[] \| undefined` |
-| `getColumnReturnedByStatement(stmtId, columnIdentifier)` | `Column` |
-| `getNumRows(stmtId)` | `number` |
-| `getNumUpdatedRows(stmtId)` | `number \| undefined` |
-| `getSessionState(stmtId)` | `object \| undefined` |
-| `getRequestId(stmtId)` | `string` |
-| `cancel(stmtId)` | `Promise<void>` |
+## Cache options
+
+`new Snowflake(connectionOptions, cacheStore?, configurationOptions?, cacheStoreConfigs?)`
+passes connection settings to the SDK. The third argument configures the SDK
+globally. Each instance owns its cache and statement handles.
+
+```ts
+const db = new Snowflake(connectionOptions, 'redis', undefined, {
+    connectionString: process.env.REDIS_URL,
+    maxEntries: 128,
+});
+```
+
+Omit the store for a local result map, or use `'inmemory'` for `node-cache`
+and its options. The fourth argument accepts a positive integer `maxEntries`
+for all stores. The default is 256 completed results. New entries evict the
+oldest when full. Expiry starts when the driver returns. Expired entries are
+discarded on lookup, eviction, inspection or teardown. Large results are best
+streamed.
+
+The `'redis'` option uses ioredis, a local index and a unique Redis key per
+result with millisecond expiry. It isolates instances even on the same Redis
+database. Restarting a process starts a fresh cache. Only use a trusted Redis
+instance suitable for the data in the rows. Values that cannot round-trip
+through JSON stay local. Missing or malformed entries trigger a fresh read.
+Store failures warn without printing SQL, credentials or driver errors.
+
+## Connections, streams and statements
+
+- `connect()` and `connectAsync()` resolve after the corresponding SDK flow.
+  `isConnectionUp()` and `isValidConnection()` return promises for booleans.
+  `id`, `serviceName` and `conn` expose driver information and the raw connection.
+- `executeAsyncStream(sqlText, binds?)` yields rows after the statement is ready.
+  It bypasses result caching. Breaking the loop closes the readable stream.
+- `createStatement(sqlText, onComplete, binds?, streamData?, getStream?, getStreamFn?)`
+  returns a local handle. Use `onComplete(error, rows)` for the result. Setting
+  `streamData` collects streamed rows. Also set `getStream` and supply
+  `getStreamFn` to own the readable stream and its error handling.
+- Pass the handle to `getStatementSQLText`, `getStatementExecutionStatus`,
+  `getColumnsReturnedByStatement`, `getColumnReturnedByStatement(handle, nameOrIndex)`,
+  `getNumRows`, `getNumUpdatedRows`, `getSessionState` or `getRequestId`.
+  A handle can be the request ID when the server has yet to assign a query ID.
+  `cancel(handle)` removes the handle on success. `releaseStatement(handle)`
+  forgets a completed statement without cancelling it.
+- `destroy()` closes the cache, forgets handles and ends the driver connection.
+  Create a new instance to reconnect.
 
 ## Development
 
-```bash
-npm install
+```sh
+npm ci
 npm run lint
-npm run build
 npm test
+npm run example
+npm pack
 ```
 
-## Changelog
+`npm test` compiles TypeScript and uses Node's test runner. Set
+`SNOWMISE_TEST_REDIS` to the URL of a disposable Redis instance to include
+the integration tests. CI runs them on Node 22, 24 and 26, installs the packed
+tarball in a fresh project and runs the seat example. All Snowflake network
+calls are substituted in these tests.
 
-See [CHANGELOG.md](https://github.com/aekam27/snowmise/blob/main/CHANGELOG.md).
-
-## License
-
-[ISC](https://github.com/aekam27/snowmise/blob/main/LICENSE)
+See the [changelog](CHANGELOG.md) for upgrades from earlier versions.

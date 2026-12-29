@@ -1,7 +1,6 @@
-
 export interface ExecuteOptions {
     streamResult?: boolean | undefined;
-    fetchAsString?: Array<"String" | "Boolean" | "Number" | "Date" | "JSON" | "Buffer"> | undefined;
+    fetchAsString?: Array<'String' | 'Boolean' | 'Number' | 'Date' | 'JSON' | 'Buffer'> | undefined;
     parameters?: Record<string, unknown>;
 }
 
@@ -14,26 +13,20 @@ export type Row = Record<string, unknown>;
 export type CacheStore = 'inmemory' | 'redis' | null;
 
 export interface CacheStoreConfigs {
+    /** Bound the per-instance index of completed results. Default 256. */
+    maxEntries?: number;
     /** Redis connection string. Ignored by the in-memory store. */
     connectionString?: string;
-    /** Extra options forwarded to the underlying store constructor. */
+    /** Other options are forwarded to node-cache. */
     [key: string]: unknown;
 }
 
-/**
- * The subset of ioredis / node-cache that snowmise actually calls. Keeping this
- * narrow means neither package has to be imported for type-checking. ioredis
- * resolves asynchronously while node-cache returns directly, so the return
- * types cover both shapes.
- */
-export interface CacheStoreConnection {
-    get(key: string): Promise<string | null> | string | undefined | null;
-    set(
-        key: string,
-        value: string,
-        modeOrTtl?: string | number,
-        expiry?: number
-    ): Promise<unknown> | boolean;
-    ping(): Promise<string>;
-    disconnect(): void;
+export interface CacheStats {
+    readonly hits: number;
+    readonly misses: number;
+    readonly shared: number;
+    readonly bypasses: number;
+    readonly storeErrors: number;
+    readonly entries: number;
+    readonly inFlight: number;
 }

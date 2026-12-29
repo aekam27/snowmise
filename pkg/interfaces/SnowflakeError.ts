@@ -1,3 +1,6 @@
 export class SnowflakeError extends Error {
-    constructor(errmsg:string){super(errmsg || 'Oops! Snowmise got caught in an inescapable trap.')}
+    constructor(message: string, options?: ErrorOptions) {
+        super(message || 'Snowmise query failed.', options);
+        this.name = 'SnowflakeError';
+    }
 }
